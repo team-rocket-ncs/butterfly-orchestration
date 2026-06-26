@@ -1,0 +1,290 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  manager
+  employee
+  viewer
+}
+
+enum WorkflowType {
+  generic
+  department_specific
+}
+
+enum WorkflowInstanceStatus {
+  pending
+  running
+  paused_for_approval
+  completed
+  failed
+  cancelled
+}
+
+enum StepExecutionStatus {
+  pending
+  running
+  completed
+  failed
+  skipped
+  waiting_approval
+}
+
+enum ApprovalTaskStatus {
+  pending
+  approved
+  rejected
+  delegated
+}
+
+enum ActorType {
+  user
+  system
+  agent
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @map("id")
+  name      String
+  slug      String   @unique
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  departments Department[]
+  users       User[]
+  workflows   WorkflowTemplate[]
+  instances   WorkflowInstance[]
+  knowledge   KnowledgeDocument[]
+  auditEvents AuditEvent[]
+
+  @@map("organizations")
+}
+
+model Department {
+  id             String   @id @default(uuid()) @map("id")
+  organizationId String   @map("organization_id")
+  name           String
+  code           String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  users        User[]
+  templates    WorkflowTemplate[]
+  knowledge    KnowledgeDocument[]
+
+  @@map("departments")
+}
+
+model User {
+  id             String   @id @default(uuid()) @map("id")
+  organizationId String   @map("organization_id")
+  departmentId   String?  @map("department_id")
+  email          String   @unique
+  name           String
+  role           UserRole
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization        Organization     @relation(fields: [organizationId], references: [id])
+  department          Department?      @relation(fields: [departmentId], references: [id])
+  createdTemplates    WorkflowTemplate[]
+  publishedSpecs      WorkflowSpecification[]
+  triggeredInstances  WorkflowInstance[]
+  assignedApprovalTasks ApprovalTask[] @relation("AssignedUser")
+  decisions           ApprovalTask[]    @relation("DecidedBy")
+  uploadedDocuments   KnowledgeDocument[]
+
+  @@map("users")
+}
+
+model WorkflowTemplate {
+  id             String       @id @default(uuid()) @map("id")
+  organizationId String       @map("organization_id")
+  departmentId   String?      @map("department_id")
+  name           String
+  description    String?
+  type           WorkflowType
+  isActive       Boolean      @default(true) @map("is_active")
+  createdBy      String       @map("created_by")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  organization   Organization           @relation(fields: [organizationId], references: [id])
+  department     Department?            @relation(fields: [departmentId], references: [id])
+  creator        User                   @relation(fields: [createdBy], references: [id])
+  specifications WorkflowSpecification[]
+
+  @@map("workflow_templates")
+}
+
+model WorkflowSpecification {
+  id          String   @id @default(uuid()) @map("id")
+  templateId  String   @map("template_id")
+  version     Int
+  spec        Json
+  changelog   String?
+  publishedAt DateTime @default(now()) @map("published_at")
+  publishedBy String   @map("published_by")
+
+  template     WorkflowTemplate   @relation(fields: [templateId], references: [id])
+  publisher    User              @relation(fields: [publishedBy], references: [id])
+  instances    WorkflowInstance[]
+
+  @@unique([templateId, version])
+  @@map("workflow_specifications")
+}
+
+model WorkflowInstance {
+  id              String                  @id @default(uuid()) @map("id")
+  specificationId String                  @map("specification_id")
+  organizationId  String                  @map("organization_id")
+  triggeredBy     String?                 @map("triggered_by")
+  status          WorkflowInstanceStatus
+  context         Json                    @default("{}")
+  startedAt       DateTime?               @map("started_at")
+  completedAt     DateTime?               @map("completed_at")
+  createdAt       DateTime                @default(now()) @map("created_at")
+
+  specification   WorkflowSpecification   @relation(fields: [specificationId], references: [id])
+  organization    Organization            @relation(fields: [organizationId], references: [id])
+  triggerUser     User?                   @relation(fields: [triggeredBy], references: [id])
+  stepExecutions  WorkflowStepExecution[]
+  approvalTasks   ApprovalTask[]
+  auditEvents     AuditEvent[]
+
+  @@map("workflow_instances")
+}
+
+model WorkflowStepExecution {
+  id         String               @id @default(uuid()) @map("id")
+  instanceId String               @map("instance_id")
+  stepKey    String               @map("step_key")
+  capability String
+  status     StepExecutionStatus
+  input      Json?
+  output     Json?
+  error      String?
+  startedAt  DateTime?            @map("started_at")
+  completedAt DateTime?           @map("completed_at")
+  retryCount Int                  @default(0) @map("retry_count")
+
+  instance      WorkflowInstance @relation(fields: [instanceId], references: [id])
+  approvalTasks ApprovalTask[]
+
+  @@map("workflow_step_executions")
+}
+
+model ApprovalTask {
+  id                String             @id @default(uuid()) @map("id")
+  stepExecutionId   String             @map("step_execution_id")
+  instanceId        String             @map("instance_id")
+  assignedTo        String?            @map("assigned_to")
+  assignedRole      String?            @map("assigned_role")
+  status            ApprovalTaskStatus
+  aiRecommendation  Json?              @map("ai_recommendation")
+  decision          String?            @map("decision")
+  decisionReason    String?            @map("decision_reason")
+  decidedBy         String?            @map("decided_by")
+  decidedAt         DateTime?          @map("decided_at")
+  dueAt             DateTime?          @map("due_at")
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  stepExecution WorkflowStepExecution @relation(fields: [stepExecutionId], references: [id])
+  instance      WorkflowInstance      @relation(fields: [instanceId], references: [id])
+  assignee      User?                 @relation("AssignedUser", fields: [assignedTo], references: [id])
+  decider       User?                 @relation("DecidedBy", fields: [decidedBy], references: [id])
+
+  @@map("approval_tasks")
+}
+
+model KnowledgeDocument {
+  id             String   @id @default(uuid()) @map("id")
+  organizationId String   @map("organization_id")
+  departmentId   String?  @map("department_id")
+  title          String
+  description    String?
+  filePath       String?  @map("file_path")
+  fileType       String?  @map("file_type")
+  version        Int      @default(1)
+  status         String   @default("processing")
+  uploadedBy     String   @map("uploaded_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  department   Department?      @relation(fields: [departmentId], references: [id])
+  uploader     User             @relation(fields: [uploadedBy], references: [id])
+  chunks       KnowledgeChunk[]
+
+  @@map("knowledge_documents")
+}
+
+model KnowledgeChunk {
+  id         String   @id @default(uuid()) @map("id")
+  documentId String   @map("document_id")
+  content    String
+  chunkIndex Int      @map("chunk_index")
+  tokenCount Int?     @map("token_count")
+  embedding  Unsupported("vector(1536)")?
+  metadata   Json     @default("{}")
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id])
+
+  @@map("knowledge_chunks")
+}
+
+model PromptTemplate {
+  id         String   @id @default(uuid()) @map("id")
+  name       String
+  capability String
+  version    Int
+  content    String
+  variables  Json     @default("[]")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([capability, version])
+  @@map("prompt_templates")
+}
+
+model AgentExecution {
+  id              String   @id @default(uuid()) @map("id")
+  stepExecutionId String?  @map("step_execution_id")
+  capability      String
+  agentName       String   @map("agent_name")
+  promptTemplateId String? @map("prompt_template_id")
+  modelName       String   @map("model_name")
+  input           Json
+  output          Json?
+  confidence      Float?
+  reasoning       String?
+  retrievedChunks String[] @map("retrieved_chunks")
+  latencyMs       Int?     @map("latency_ms")
+  tokenCountInput Int?     @map("token_count_input")
+  tokenCountOutput Int?    @map("token_count_output")
+  error           String?
+  executedAt      DateTime @default(now()) @map("executed_at")
+
+  @@map("agent_executions")
+}
+
+model AuditEvent {
+  id             String    @id @default(uuid()) @map("id")
+  organizationId String    @map("organization_id")
+  instanceId     String?   @map("instance_id")
+  eventType      String    @map("event_type")
+  actorId        String?   @map("actor_id")
+  actorType      ActorType @map("actor_type")
+  payload        Json
+  occurredAt     DateTime  @default(now()) @map("occurred_at")
+
+  organization Organization?     @relation(fields: [organizationId], references: [id])
+  instance     WorkflowInstance? @relation(fields: [instanceId], references: [id])
+
+  @@map("audit_events")
+}
