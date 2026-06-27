@@ -16,4 +16,6 @@ export const EventTypes = {
   AGENT_CAPABILITY_FAILED: 'agent.capability_failed',
   APPROVAL_TASK_CREATED: 'approval.task_created',
   APPROVAL_TASK_DECIDED: 'approval.task_decided',
+  USER_REGISTERED: 'user.registered',
+  USER_LOGGED_IN: 'user.logged_in',
 }
