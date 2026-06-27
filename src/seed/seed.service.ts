@@ -1,7 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../common/prisma.service'
-import { v4 as uuidv4 } from 'uuid'
 
 @Injectable()
 export class SeedService implements OnModuleInit {
@@ -25,8 +24,9 @@ export class SeedService implements OnModuleInit {
 
     const orgId = await this.seedOrganization()
     const departments = await this.seedDepartments(orgId)
+    const adminUserId = await this.seedAdminUser(orgId)
 
-    await this.seedDepartmentTemplates(orgId, departments)
+    await this.seedDepartmentTemplates(orgId, departments, adminUserId)
     await this.seedPromptTemplates()
 
     this.logger.log('Seeding complete')
@@ -76,9 +76,27 @@ export class SeedService implements OnModuleInit {
     return result
   }
 
+  private async seedAdminUser(orgId: string): Promise<string> {
+    const existing = await this.prisma.user.findFirst({
+      where: { email: 'admin@demo.com' },
+    })
+    if (existing) return existing.id
+
+    const user = await this.prisma.user.create({
+      data: {
+        organizationId: orgId,
+        email: 'admin@demo.com',
+        name: 'Seed Admin',
+        role: 'admin',
+      },
+    })
+    return user.id
+  }
+
   private async seedDepartmentTemplates(
     orgId: string,
-    departments: Record<string, string>
+    departments: Record<string, string>,
+    createdById: string
   ): Promise<void> {
     const templates = [
       {
@@ -152,7 +170,7 @@ export class SeedService implements OnModuleInit {
           name: tpl.name,
           type: 'department_specific',
           isActive: true,
-          createdBy: uuidv4(),
+          createdBy: createdById,
         },
       })
 
@@ -161,7 +179,7 @@ export class SeedService implements OnModuleInit {
           templateId: template.id,
           version: 1,
           spec: tpl.spec as any,
-          publishedBy: uuidv4(),
+          publishedBy: createdById,
         },
       })
 

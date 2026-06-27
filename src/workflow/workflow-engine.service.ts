@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common'
 import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
 import { WorkflowInstanceRepository } from './repositories/workflow-instance.repository'
@@ -36,6 +36,7 @@ export class WorkflowEngineService {
     private readonly registryService: WorkflowRegistryService,
     private readonly eventPublisher: EventPublisherService,
     private readonly agentHttpService: AgentHttpService,
+    @Inject(forwardRef(() => ApprovalService))
     private readonly approvalService: ApprovalService
   ) {}
 

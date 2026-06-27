@@ -1,0 +1,78 @@
+# Place in your ORCHESTRATION repo root.
+# Uses YOUR llama.cpp servers running on the Windows host (ports 8080 chat / 8081 embeddings).
+# >>> Run start_llama_servers.bat FIRST, then `docker compose up --build`. <<<
+# Expects butterfly-agents to be a sibling folder. Rename the agents context if yours differs.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: workflow
+      POSTGRES_PASSWORD: workflow_secret
+      POSTGRES_DB: orchestrator
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  agents:
+    build:
+      context: ../butterfly-agents      # <-- sibling folder; rename if needed
+      dockerfile: Dockerfile.dev
+    environment:
+      DATABASE_URL: postgresql://workflow:workflow_secret@postgres:5432/workflow_os
+      LLM_PROVIDER: llamacpp
+      LLM_MODEL: Meta-Llama-3.1-8B-Instruct          # name is ignored by llama-server; any value is fine
+      LLAMACPP_CHAT_URL: http://host.docker.internal:8080/v1
+      LLAMACPP_EMBEDDING_URL: http://host.docker.internal:8081/v1
+      LLAMACPP_API_KEY: local
+      EMBEDDING_MODEL: nomic-embed-text
+      EMBEDDING_DIMENSION: "768"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"          # lets the container reach your Windows host
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  orchestrator:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    environment:
+      DATABASE_URL: postgresql://workflow:workflow_secret@postgres:5432/orchestrator?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      AGENT_SERVICE_URL: http://agents:8000
+      JWT_SECRET: dev_jwt_secret_change_in_prod
+      PORT: "3001"
+      NODE_ENV: development
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      agents:
+        condition: service_started
+
+volumes:
+  pgdata:

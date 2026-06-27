@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common'
+import { Module, forwardRef } from '@nestjs/common'
 import { BullModule } from '@nestjs/bullmq'
 import { QueueConstants } from '../queue/queue.constants'
 import { WorkflowController } from './workflow.controller'
@@ -9,11 +9,15 @@ import { WorkflowStepProcessor } from './workflow-step.processor'
 import { WorkflowInstanceRepository } from './repositories/workflow-instance.repository'
 import { WorkflowStepExecutionRepository } from './repositories/workflow-step-execution.repository'
 import { CommonModule } from '../common/common.module'
+import { AgentModule } from '../agents/agent.module'
+import { ApprovalModule } from '../approval/approval.module'
 
 @Module({
   imports: [
     BullModule.registerQueue({ name: QueueConstants.WORKFLOW_STEP_QUEUE }),
     CommonModule,
+    AgentModule,
+    forwardRef(() => ApprovalModule),
   ],
   controllers: [WorkflowController],
   providers: [
