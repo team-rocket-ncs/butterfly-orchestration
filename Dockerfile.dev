@@ -1,9 +1,12 @@
-FROM node:20-alpine
+FROM node:20-slim
 
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml ./
-RUN npm install -g pnpm && pnpm install
+# Prisma needs openssl on debian-slim
+RUN apt-get update -y && apt-get install -y openssl curl && rm -rf /var/lib/apt/lists/*
+
+COPY package.json ./
+RUN npm install
 
 COPY . .
 
@@ -11,4 +14,6 @@ RUN npx prisma generate
 
 EXPOSE 3001
 
-CMD ["pnpm", "run", "dev"]
+# Create/sync the DB schema from schema.prisma (no migrations folder exists yet),
+# then start. Seeding runs automatically via SeedService.onModuleInit.
+CMD ["sh", "-c", "npx prisma db push --skip-generate && npm run dev"]

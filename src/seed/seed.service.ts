@@ -1,7 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../common/prisma.service'
-import { v4 as uuidv4 } from 'uuid'
 
 @Injectable()
 export class SeedService implements OnModuleInit {
@@ -92,6 +91,23 @@ export class SeedService implements OnModuleInit {
     }
 
     return result
+  }
+
+  private async seedAdminUser(orgId: string): Promise<string> {
+    const existing = await this.prisma.user.findFirst({
+      where: { email: 'admin@demo.com' },
+    })
+    if (existing) return existing.id
+
+    const user = await this.prisma.user.create({
+      data: {
+        organizationId: orgId,
+        email: 'admin@demo.com',
+        name: 'Seed Admin',
+        role: 'admin',
+      },
+    })
+    return user.id
   }
 
   private async seedDepartmentTemplates(

@@ -6,6 +6,8 @@
     "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main",
+    "db:push": "prisma db push",
+    "db:generate": "prisma generate",
     "lint": "eslint \"{src,test}/**/*.ts\""
   },
   "dependencies": {
@@ -42,6 +44,6 @@
     "@types/passport-jwt": "^4.0.1",
     "@types/uuid": "^9.0.8",
     "prisma": "^5.14.0",
-    "typescript": "^5.4.0"
+    "typescript": "^5.9.3"
   }
 }
