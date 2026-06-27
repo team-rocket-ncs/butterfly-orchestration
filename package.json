@@ -17,7 +17,9 @@
     "@nestjs/jwt": "^10.2.0",
     "@nestjs/passport": "^10.0.3",
     "@nestjs/platform-express": "^10.3.0",
+    "@nestjs/platform-socket.io": "^10.4.22",
     "@nestjs/swagger": "^7.4.2",
+    "@nestjs/websockets": "^10.4.22",
     "@prisma/client": "^5.14.0",
     "axios": "^1.7.0",
     "bcryptjs": "^2.4.3",
@@ -29,6 +31,7 @@
     "reflect-metadata": "^0.2.1",
     "rxjs": "^7.8.1",
     "shared-types": "workspace:*",
+    "socket.io": "^4.8.3",
     "uuid": "^9.0.0"
   },
   "devDependencies": {

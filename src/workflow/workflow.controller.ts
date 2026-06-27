@@ -10,14 +10,21 @@ import {
 } from '@nestjs/common'
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger'
 import { WorkflowService } from './workflow.service'
+import { WorkflowAgentService } from './workflow-agent.service'
 import { TriggerWorkflowDto } from './dto/trigger-workflow.dto'
+import { AgentTriggerWorkflowDto } from './dto/agent-trigger-workflow.dto'
 import { WorkflowInstanceDto } from './dto/workflow-instance.dto'
+import { CurrentUser } from '../auth/decorators/current-user.decorator'
+import { AuthUser } from '../auth/decorators/current-user.decorator'
 
 @ApiTags('workflows')
 @ApiBearerAuth()
 @Controller('workflows')
 export class WorkflowController {
-  constructor(private readonly workflowService: WorkflowService) {}
+  constructor(
+    private readonly workflowService: WorkflowService,
+    private readonly workflowAgentService: WorkflowAgentService
+  ) {}
 
   @Post('trigger')
   @HttpCode(HttpStatus.CREATED)
@@ -26,6 +33,17 @@ export class WorkflowController {
   @ApiResponse({ status: 400, description: 'Invalid input' })
   async trigger(@Body() dto: TriggerWorkflowDto): Promise<WorkflowInstanceDto> {
     return this.workflowService.trigger(dto)
+  }
+
+  @Post('agent-trigger')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Trigger a workflow via AI agent — dynamically generates workflow spec' })
+  @ApiResponse({ status: 201, description: 'Workflow created and started by agent', type: WorkflowInstanceDto })
+  async agentTrigger(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AgentTriggerWorkflowDto
+  ): Promise<WorkflowInstanceDto> {
+    return this.workflowAgentService.createAndTriggerFromAgent(dto, user.sub, user.organizationId)
   }
 
   @Get()

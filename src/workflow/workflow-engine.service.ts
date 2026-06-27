@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common'
 import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
 import { WorkflowInstanceRepository } from './repositories/workflow-instance.repository'
@@ -9,6 +9,7 @@ import { EventTypes } from '../events/event.types'
 import { QueueConstants, StepJobPayload } from '../queue/queue.constants'
 import { AgentHttpService, CapabilityRequest, CapabilityResponse } from '../agents/agent-http.service'
 import { ApprovalService } from '../approval/approval.service'
+import { WorkflowGateway } from '../events/workflow.gateway'
 
 interface WorkflowStep {
   key: string
@@ -36,7 +37,9 @@ export class WorkflowEngineService {
     private readonly registryService: WorkflowRegistryService,
     private readonly eventPublisher: EventPublisherService,
     private readonly agentHttpService: AgentHttpService,
-    private readonly approvalService: ApprovalService
+    @Inject(forwardRef(() => ApprovalService))
+    private readonly approvalService: ApprovalService,
+    private readonly workflowGateway: WorkflowGateway
   ) {}
 
   async startWorkflow(
@@ -93,14 +96,35 @@ export class WorkflowEngineService {
 
     const spec = await this.getSpecForInstance(instance.specificationId)
 
-    const nextStepKey = decision === 'approved' ? 'notify_approved' : 'notify_rejected'
+    const waitingStepExec = await this.stepExecutionRepo.findLastWaitingForApproval(instanceId)
+    if (!waitingStepExec) {
+      throw new Error(`No step waiting for approval found for instance ${instanceId}`)
+    }
+
+    const waitingStep = spec.steps.find((s) => s.key === waitingStepExec.stepKey)
+    if (!waitingStep) {
+      throw new Error(`Step ${waitingStepExec.stepKey} not found in specification`)
+    }
+
+    const stepStatus = decision === 'approved' ? 'completed' : 'failed'
+    await this.stepExecutionRepo.updateOutput(waitingStepExec.id, {
+      status: stepStatus,
+    })
+
+    this.workflowGateway.emitStepUpdate(instanceId, {
+      step_key: waitingStepExec.stepKey,
+      status: stepStatus,
+      timestamp: new Date().toISOString(),
+    })
+
+    const nextStepKey = decision === 'approved' ? waitingStep.on_success : waitingStep.on_failure
 
     if (!nextStepKey) {
       await this.completeWorkflow(instanceId, instance.organizationId)
       return
     }
 
-    await this.enqueueNextStep(instanceId, nextStepKey, instance.organizationId)
+    await this.enqueueNextStep(instanceId, nextStepKey, instance.organizationId, spec.steps)
   }
 
   async executeStep(payload: StepJobPayload): Promise<void> {
@@ -136,6 +160,12 @@ export class WorkflowEngineService {
 
     await this.stepExecutionRepo.updateOutput(stepExecution.id, {
       status: 'running',
+    })
+
+    this.workflowGateway.emitStepUpdate(workflow_instance_id, {
+      step_key,
+      status: 'running',
+      timestamp: new Date().toISOString(),
     })
 
     const context = (instance.context || {}) as Record<string, unknown>
@@ -181,6 +211,13 @@ export class WorkflowEngineService {
         error: error.message,
       })
 
+      this.workflowGateway.emitStepUpdate(workflow_instance_id, {
+        step_key,
+        status: 'failed',
+        error: error.message,
+        timestamp: new Date().toISOString(),
+      })
+
       await this.eventPublisher.publish({
         organization_id,
         instance_id: workflow_instance_id,
@@ -190,7 +227,7 @@ export class WorkflowEngineService {
       })
 
       if (step.on_failure) {
-        await this.enqueueNextStep(workflow_instance_id, step.on_failure, organization_id)
+        await this.enqueueNextStep(workflow_instance_id, step.on_failure, organization_id, spec.steps)
       } else {
         await this.instanceRepo.updateStatus(workflow_instance_id, 'failed')
         await this.eventPublisher.publish({
@@ -204,10 +241,51 @@ export class WorkflowEngineService {
       return
     }
 
+    const requiresApproval = step.requires_human_approval && agentResponse.success
+
     await this.stepExecutionRepo.updateOutput(stepExecution.id, {
-      status: 'completed',
+      status: requiresApproval ? 'waiting_approval' : 'completed',
       output: agentResponse.output,
     })
+
+    this.workflowGateway.emitStepUpdate(workflow_instance_id, {
+      step_key,
+      status: requiresApproval ? 'waiting_approval' : 'completed',
+      output: agentResponse.output,
+      confidence: agentResponse.confidence,
+      reasoning: agentResponse.reasoning,
+      timestamp: new Date().toISOString(),
+    })
+
+    if (requiresApproval) {
+      await this.instanceRepo.updateStatus(workflow_instance_id, 'paused_for_approval')
+
+      const approvalTask = await this.approvalService.createApprovalTask({
+        step_execution_id: stepExecution.id,
+        instance_id: workflow_instance_id,
+        assigned_role: step.approver_role || 'manager',
+        ai_recommendation: agentResponse.output,
+      })
+
+      this.workflowGateway.emitWorkflowStatus(workflow_instance_id, {
+        status: 'paused_for_approval',
+        timestamp: new Date().toISOString(),
+      })
+
+      await this.eventPublisher.publish({
+        organization_id,
+        instance_id: workflow_instance_id,
+        event_type: EventTypes.STEP_WAITING_APPROVAL,
+        actor_type: 'system',
+        payload: {
+          step_key,
+          capability: step.capability,
+          approval_task_id: approvalTask.id,
+          assigned_role: step.approver_role || 'manager',
+        },
+      })
+      return
+    }
 
     await this.eventPublisher.publish({
       organization_id,
@@ -222,31 +300,6 @@ export class WorkflowEngineService {
       },
     })
 
-    if (step.requires_human_approval && agentResponse.success) {
-      await this.instanceRepo.updateStatus(workflow_instance_id, 'paused_for_approval')
-
-      await this.approvalService.createApprovalTask({
-        step_execution_id: stepExecution.id,
-        instance_id: workflow_instance_id,
-        assigned_role: step.approver_role || 'manager',
-        ai_recommendation: agentResponse.output,
-      })
-
-      await this.eventPublisher.publish({
-        organization_id,
-        instance_id: workflow_instance_id,
-        event_type: EventTypes.STEP_WAITING_APPROVAL,
-        actor_type: 'system',
-        payload: {
-          step_key,
-          capability: step.capability,
-          approval_task_id: '',
-          assigned_role: step.approver_role || 'manager',
-        },
-      })
-      return
-    }
-
     const nextStepKey = agentResponse.success ? step.on_success : step.on_failure
 
     if (!nextStepKey) {
@@ -254,11 +307,16 @@ export class WorkflowEngineService {
       return
     }
 
-    await this.enqueueNextStep(workflow_instance_id, nextStepKey, organization_id)
+    await this.enqueueNextStep(workflow_instance_id, nextStepKey, organization_id, spec.steps)
   }
 
   private async completeWorkflow(instanceId: string, organizationId: string): Promise<void> {
     await this.instanceRepo.updateStatus(instanceId, 'completed')
+
+    this.workflowGateway.emitWorkflowStatus(instanceId, {
+      status: 'completed',
+      timestamp: new Date().toISOString(),
+    })
 
     const stepCount = await this.stepExecutionRepo.countByInstanceId(instanceId)
 
@@ -276,15 +334,18 @@ export class WorkflowEngineService {
   private async enqueueNextStep(
     instanceId: string,
     stepKey: string,
-    organizationId: string
+    organizationId: string,
+    specSteps?: WorkflowStep[]
   ): Promise<void> {
     const existingStep = await this.stepExecutionRepo.findByInstanceAndStep(instanceId, stepKey)
+
+    const capability = specSteps?.find((s) => s.key === stepKey)?.capability || ''
 
     if (!existingStep) {
       await this.stepExecutionRepo.create({
         instanceId,
         stepKey,
-        capability: '',
+        capability,
         status: 'pending',
       })
     }

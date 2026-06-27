@@ -25,8 +25,9 @@ export class SeedService implements OnModuleInit {
 
     const orgId = await this.seedOrganization()
     const departments = await this.seedDepartments(orgId)
+    const adminUserId = await this.seedAdminUser(orgId)
 
-    await this.seedDepartmentTemplates(orgId, departments)
+    await this.seedDepartmentTemplates(orgId, departments, adminUserId)
     await this.seedPromptTemplates()
 
     this.logger.log('Seeding complete')
@@ -44,6 +45,23 @@ export class SeedService implements OnModuleInit {
       },
     })
     return org.id
+  }
+
+  private async seedAdminUser(orgId: string): Promise<string> {
+    const existing = await this.prisma.user.findFirst({ where: { email: 'admin@demo.com' } })
+    if (existing) return existing.id
+
+    const user = await this.prisma.user.create({
+      data: {
+        organizationId: orgId,
+        email: 'admin@demo.com',
+        name: 'Admin User',
+        role: 'admin',
+        passwordHash: '$2a$10$dummyhashfordemopurposes1234567890abcdef',
+      },
+    })
+    this.logger.log('Seeded admin user: admin@demo.com')
+    return user.id
   }
 
   private async seedDepartments(orgId: string): Promise<Record<string, string>> {
@@ -78,7 +96,8 @@ export class SeedService implements OnModuleInit {
 
   private async seedDepartmentTemplates(
     orgId: string,
-    departments: Record<string, string>
+    departments: Record<string, string>,
+    adminUserId: string
   ): Promise<void> {
     const templates = [
       {
@@ -152,7 +171,7 @@ export class SeedService implements OnModuleInit {
           name: tpl.name,
           type: 'department_specific',
           isActive: true,
-          createdBy: uuidv4(),
+          createdBy: adminUserId,
         },
       })
 
@@ -161,7 +180,7 @@ export class SeedService implements OnModuleInit {
           templateId: template.id,
           version: 1,
           spec: tpl.spec as any,
-          publishedBy: uuidv4(),
+          publishedBy: adminUserId,
         },
       })
 

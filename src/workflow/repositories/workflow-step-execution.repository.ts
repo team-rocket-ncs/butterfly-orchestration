@@ -61,4 +61,11 @@ export class WorkflowStepExecutionRepository {
       where: { instanceId },
     })
   }
+
+  async findLastWaitingForApproval(instanceId: string) {
+    return this.prisma.workflowStepExecution.findFirst({
+      where: { instanceId, status: 'waiting_approval' },
+      orderBy: { completedAt: 'desc' },
+    })
+  }
 }

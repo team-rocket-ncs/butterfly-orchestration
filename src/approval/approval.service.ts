@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common'
+import { Injectable, Logger, NotFoundException, BadRequestException, Inject, forwardRef } from '@nestjs/common'
 import { ApprovalTaskRepository } from './repositories/approval-task.repository'
 import { EventPublisherService } from '../events/event-publisher.service'
 import { EventTypes } from '../events/event.types'
@@ -11,6 +11,7 @@ export class ApprovalService {
   constructor(
     private readonly taskRepo: ApprovalTaskRepository,
     private readonly eventPublisher: EventPublisherService,
+    @Inject(forwardRef(() => WorkflowEngineService))
     private readonly workflowEngine: WorkflowEngineService
   ) {}
 
