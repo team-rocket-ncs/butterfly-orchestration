@@ -11,6 +11,7 @@ import { SeedModule } from './seed/seed.module'
 import { CommonModule } from './common/common.module'
 import { UsersModule } from './users/users.module'
 import { AuthModule } from './auth/auth.module'
+import { DriveModule } from './drive/drive.module'
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard'
 import { HealthController } from './health.controller'
 
@@ -27,6 +28,7 @@ import { HealthController } from './health.controller'
     SeedModule,
     UsersModule,
     AuthModule,
+    DriveModule,
   ],
   controllers: [HealthController],
   providers: [

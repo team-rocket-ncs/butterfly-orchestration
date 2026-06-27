@@ -18,4 +18,7 @@ export const EventTypes = {
   APPROVAL_TASK_DECIDED: 'approval.task_decided',
   USER_REGISTERED: 'user.registered',
   USER_LOGGED_IN: 'user.logged_in',
+  DRIVE_ITEM_CREATED: 'drive.item_created',
+  DRIVE_ITEM_UPDATED: 'drive.item_updated',
+  DRIVE_ITEM_DELETED: 'drive.item_deleted',
 }
